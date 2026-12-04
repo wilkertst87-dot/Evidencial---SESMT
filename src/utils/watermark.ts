@@ -114,29 +114,38 @@ function wrapTextLines(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
-  maxLines = 2
+  maxLines = 3
 ): string[] {
   if (!text.trim()) return [];
   const words = text.trim().split(/\s+/);
   const lines: string[] = [];
   let current = '';
 
-  for (const word of words) {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
     const candidate = current ? `${current} ${word}` : word;
     if (ctx.measureText(candidate).width <= maxWidth) {
       current = candidate;
     } else {
-      if (current) lines.push(current);
-      current = word;
-      if (lines.length >= maxLines) break;
+      if (current) {
+        lines.push(current);
+        current = word;
+      } else {
+        // Single long token exceeds maxWidth: keep it on its own line
+        lines.push(word);
+        current = '';
+      }
+      if (lines.length >= maxLines) {
+        if (current || i < words.length - 1) {
+          const last = lines[maxLines - 1];
+          lines[maxLines - 1] = last.length > 3 ? `${last.slice(0, -1)}…` : last;
+        }
+        return lines;
+      }
     }
   }
   if (current && lines.length < maxLines) {
     lines.push(current);
-  }
-  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) {
-    const last = lines[maxLines - 1];
-    lines[maxLines - 1] = last.length > 3 ? `${last.slice(0, -1)}…` : last;
   }
   return lines;
 }
@@ -156,15 +165,16 @@ function drawOutlinedText(
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.82)';
-  ctx.lineWidth = Math.max(2.4, fontSize * 0.16);
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-  ctx.shadowBlur = Math.max(3, fontSize * 0.24);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+  ctx.lineWidth = Math.max(3, fontSize * 0.14);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+  ctx.shadowBlur = Math.max(4, fontSize * 0.18);
   ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 1;
+  ctx.shadowOffsetY = Math.max(1.5, fontSize * 0.05);
   ctx.strokeText(text, x, y);
 
   ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
   ctx.fillStyle = fillColor;
   ctx.fillText(text, x, y);
   ctx.restore();
@@ -207,11 +217,19 @@ export async function renderWatermarkedPhoto(
     srcHeight = source.naturalHeight || source.height;
   }
 
-  // Keep photo ultra crisp (up to 2048px)
-  const maxDim = 2048;
-  const scale = Math.min(1, maxDim / Math.max(srcWidth, srcHeight));
-  const width = Math.max(640, Math.round(srcWidth * scale));
-  const height = Math.max(480, Math.round(srcHeight * scale));
+  // Ensure crisp high-resolution output (minimum 1920px long edge, capped at 2560px)
+  const maxDim = 2560;
+  const minLongEdge = 1920;
+  const srcLong = Math.max(srcWidth, srcHeight);
+  let scale = 1;
+  if (srcLong > maxDim) {
+    scale = maxDim / srcLong;
+  } else if (srcLong > 0 && srcLong < minLongEdge) {
+    scale = minLongEdge / srcLong;
+  }
+
+  const width = Math.max(720, Math.round(srcWidth * scale));
+  const height = Math.max(720, Math.round(srcHeight * scale));
 
   // 1. Raw clean frame
   const rawCanvas = document.createElement('canvas');
@@ -221,10 +239,12 @@ export async function renderWatermarkedPhoto(
   if (!rawCtx) {
     throw new Error('Contexto gráfico indisponível.');
   }
+  rawCtx.imageSmoothingEnabled = true;
+  rawCtx.imageSmoothingQuality = 'high';
   rawCtx.drawImage(drawable, 0, 0, width, height);
-  const rawDataUrl = rawCanvas.toDataURL('image/jpeg', 0.9);
+  const rawDataUrl = rawCanvas.toDataURL('image/jpeg', 0.92);
 
-  // 2. Watermarked frame (100% transparent legends + transparent logo)
+  // 2. Watermarked frame (100% transparent legends + transparent logo, large legible TimeStamp typography)
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -232,10 +252,14 @@ export async function renderWatermarkedPhoto(
   if (!ctx) {
     throw new Error('Contexto gráfico indisponível.');
   }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(drawable, 0, 0, width, height);
 
-  const unit = Math.max(12, Math.round(Math.min(width, height) * 0.022));
-  const margin = Math.round(unit * 1.15);
+  // Balanced reference scale so vertical (portrait) and horizontal (landscape) photos both get crisp, large text
+  const refDim = Math.round(Math.min(width, height) * 0.6 + Math.max(width, height) * 0.4);
+  const unit = Math.max(26, Math.round(refDim * 0.032));
+  const margin = Math.max(24, Math.round(Math.min(width, height) * 0.034));
 
   // Load and strip background from company logo
   let logoImg: HTMLImageElement | null = null;
@@ -250,7 +274,7 @@ export async function renderWatermarkedPhoto(
     }
   }
 
-  // ===== TOP CORNER WATERMARK (Smaller Transparent Logo + Exact Date, Time & Address, NO background box) =====
+  // ===== TOP CORNER WATERMARK (Transparent Logo + Exact Date, Time & Address, NO background box) =====
   const { dateStr, timeStr } = formatPtBrDateTime(info.capturedAt);
   const coordText =
     info.showCoordinates && info.latitude !== null && info.longitude !== null
@@ -258,39 +282,39 @@ export async function renderWatermarkedPhoto(
       : '';
   const addrText = info.locationAddress.trim();
 
-  const logoH = Math.round(unit * 1.65);
+  const logoH = Math.round(unit * 1.95);
   const logoAspect = logoImg && logoImg.naturalHeight > 0 ? logoImg.naturalWidth / logoImg.naturalHeight : 2.6;
-  const logoW = logoImg
-    ? Math.min(Math.round(logoH * Math.max(1, Math.min(3.5, logoAspect))), Math.round(width * 0.22))
-    : 0;
+  const maxLogoW = Math.round(width * 0.25);
+  const rawLogoW = Math.round(logoH * Math.max(1, Math.min(3.5, logoAspect)));
+  const logoW = logoImg ? Math.min(rawLogoW, maxLogoW) : 0;
+  const finalLogoH = logoImg && rawLogoW > maxLogoW ? Math.round(logoW / Math.max(1, Math.min(3.5, logoAspect))) : logoH;
 
-  const textGap = logoImg ? Math.round(unit * 0.75) : 0;
+  const textGap = logoImg ? Math.round(unit * 0.7) : 0;
   const textStartX = margin + logoW + textGap;
   const rightTextMaxW = width - textStartX - margin;
 
-  const titleFontSize = Math.round(unit * 0.96);
-  const subFontSize = Math.round(unit * 0.8);
+  const titleFontSize = Math.round(unit * 1.04);
+  const subFontSize = Math.round(unit * 0.84);
 
-  ctx.font = `600 ${subFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  const addrLines = addrText ? wrapTextLines(ctx, addrText, rightTextMaxW, 2) : [];
+  ctx.font = `700 ${subFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  const addrLines = addrText ? wrapTextLines(ctx, addrText, rightTextMaxW, 3) : [];
 
   if (logoImg) {
     ctx.save();
-    // Subtle white halo so dark navy logo details remain legible over dark areas without any background box
-    ctx.shadowColor = 'rgba(255, 255, 255, 0.92)';
-    ctx.shadowBlur = Math.max(4, Math.round(unit * 0.28));
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.94)';
+    ctx.shadowBlur = Math.max(5, Math.round(unit * 0.24));
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
-    ctx.drawImage(logoImg, margin, margin, logoW, logoH);
+    ctx.drawImage(logoImg, margin, margin, logoW, finalLogoH);
     ctx.restore();
   }
 
   let ty = margin + titleFontSize * 0.92;
   ctx.font = `700 ${titleFontSize}px "JetBrains Mono", monospace`;
-  drawOutlinedText(ctx, `${dateStr}  •  ${timeStr}`, textStartX, ty, titleFontSize, '#ffffff');
+  drawOutlinedText(ctx, `${dateStr} • ${timeStr}`, textStartX, ty, titleFontSize, '#ffffff');
 
   if (coordText) {
-    ty += subFontSize * 1.4;
+    ty += subFontSize * 1.38;
     ctx.font = `700 ${subFontSize}px "JetBrains Mono", monospace`;
     drawOutlinedText(ctx, coordText, textStartX, ty, subFontSize, '#86efac');
   }
@@ -298,17 +322,13 @@ export async function renderWatermarkedPhoto(
   if (addrLines.length > 0) {
     ctx.font = `600 ${subFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
     for (const line of addrLines) {
-      ty += subFontSize * 1.34;
+      ty += subFontSize * 1.32;
       drawOutlinedText(ctx, line, textStartX, ty, subFontSize, '#f8fafc');
     }
   }
 
-  // ===== BOTTOM CORNER WATERMARK (Transparent text only: Project, Activity, Responsibles, Tower) =====
+  // ===== BOTTOM CORNER WATERMARK (Large, clear transparent text only: Project, Activity, Responsibles, Tower) =====
   const innerW = width - margin * 2;
-  const labelFontSize = Math.round(unit * 0.86);
-  const projectFontSize = Math.round(unit * 1.06);
-  const lineH = Math.round(labelFontSize * 1.42);
-
   const typeLabel = info.metadata.activityType === 'treinamento' ? 'TREINAMENTO' : 'INSPEÇÃO';
   const projectLine = `Projeto: ${info.metadata.projectName || 'Não informado'}`;
   const activityLine = `${typeLabel}: ${info.metadata.activityName || 'Não informada'}`;
@@ -317,51 +337,84 @@ export async function renderWatermarkedPhoto(
   const towerLine = `Local / Torre: ${info.metadata.towerLocation || 'Não informado'}`;
   const notesLine = info.metadata.notes.trim() ? `Obs.: ${info.metadata.notes.trim()}` : '';
 
-  ctx.font = `700 ${projectFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  const projLines = wrapTextLines(ctx, projectLine, innerW, 2);
+  const buildBottomLayout = (scaleFactor: number) => {
+    const pSize = Math.round(unit * 1.1 * scaleFactor);
+    const lSize = Math.round(unit * 0.9 * scaleFactor);
+    const pStep = Math.round(pSize * 1.32);
+    const lStep = Math.round(lSize * 1.38);
 
-  ctx.font = `600 ${labelFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  const actLines = wrapTextLines(ctx, activityLine, innerW, 2);
-  const respLines = wrapTextLines(ctx, `${respActLine}   |   ${respInspLine}`, innerW, 2);
-  const towerLines = wrapTextLines(ctx, towerLine, innerW, 1);
-  const noteLines = notesLine ? wrapTextLines(ctx, notesLine, innerW, 2) : [];
+    ctx.font = `700 ${pSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    const pLines = wrapTextLines(ctx, projectLine, innerW, 2);
 
-  const totalExtraLines = actLines.length + respLines.length + towerLines.length + noteLines.length;
-  const totalBlockH = projLines.length * (projectFontSize * 1.35) + totalExtraLines * lineH;
+    ctx.font = `700 ${lSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    const aLines = wrapTextLines(ctx, activityLine, innerW, 2);
+    const raLines = wrapTextLines(ctx, respActLine, innerW, 2);
+    const riLines = wrapTextLines(ctx, respInspLine, innerW, 2);
+    const tLines = wrapTextLines(ctx, towerLine, innerW, 2);
+    const nLines = notesLine ? wrapTextLines(ctx, notesLine, innerW, 3) : [];
 
-  let by = height - margin - totalBlockH + projectFontSize * 0.9;
-  ctx.font = `700 ${projectFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  for (const line of projLines) {
-    drawOutlinedText(ctx, line, margin, by, projectFontSize, '#ffffff');
-    by += projectFontSize * 1.32;
+    const extraCount = aLines.length + raLines.length + riLines.length + tLines.length + nLines.length;
+    const blockH = pLines.length * pStep + extraCount * lStep;
+
+    return {
+      pSize,
+      lSize,
+      pStep,
+      lStep,
+      pLines,
+      aLines,
+      raLines,
+      riLines,
+      tLines,
+      nLines,
+      blockH,
+    };
+  };
+
+  let layout = buildBottomLayout(1);
+  if (layout.blockH > height * 0.36) {
+    layout = buildBottomLayout(0.84);
   }
 
-  ctx.font = `600 ${labelFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  for (const line of actLines) {
-    drawOutlinedText(ctx, line, margin, by, labelFontSize, '#f8fafc');
-    by += lineH;
+  let by = height - margin - layout.blockH + layout.pSize * 0.88;
+
+  ctx.font = `700 ${layout.pSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  for (const line of layout.pLines) {
+    drawOutlinedText(ctx, line, margin, by, layout.pSize, '#ffffff');
+    by += layout.pStep;
   }
 
-  ctx.font = `600 ${labelFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  for (const line of respLines) {
-    drawOutlinedText(ctx, line, margin, by, labelFontSize, '#e2e8f0');
-    by += lineH;
+  ctx.font = `700 ${layout.lSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  for (const line of layout.aLines) {
+    drawOutlinedText(ctx, line, margin, by, layout.lSize, '#f8fafc');
+    by += layout.lStep;
   }
 
-  ctx.font = `700 ${labelFontSize}px "JetBrains Mono", monospace`;
-  for (const line of towerLines) {
-    drawOutlinedText(ctx, line, margin, by, labelFontSize, '#86efac');
-    by += lineH;
+  ctx.font = `600 ${layout.lSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  for (const line of layout.raLines) {
+    drawOutlinedText(ctx, line, margin, by, layout.lSize, '#f1f5f9');
+    by += layout.lStep;
   }
 
-  if (noteLines.length > 0) {
-    ctx.font = `500 ${labelFontSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    for (const line of noteLines) {
-      drawOutlinedText(ctx, line, margin, by, labelFontSize, '#f1f5f9');
-      by += lineH;
+  for (const line of layout.riLines) {
+    drawOutlinedText(ctx, line, margin, by, layout.lSize, '#f1f5f9');
+    by += layout.lStep;
+  }
+
+  ctx.font = `700 ${layout.lSize}px "JetBrains Mono", monospace`;
+  for (const line of layout.tLines) {
+    drawOutlinedText(ctx, line, margin, by, layout.lSize, '#86efac');
+    by += layout.lStep;
+  }
+
+  if (layout.nLines.length > 0) {
+    ctx.font = `600 ${layout.lSize}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    for (const line of layout.nLines) {
+      drawOutlinedText(ctx, line, margin, by, layout.lSize, '#f8fafc');
+      by += layout.lStep;
     }
   }
 
-  const watermarkedDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+  const watermarkedDataUrl = canvas.toDataURL('image/jpeg', 0.95);
   return { watermarkedDataUrl, rawDataUrl };
 }

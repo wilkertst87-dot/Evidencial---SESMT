@@ -162,7 +162,7 @@ export const EvidenceModal: React.FC<EvidenceModalProps> = ({
               src={record.imageUrl}
               alt={`${record.activityName} - Torre ${record.towerLocation}`}
               referrerPolicy="no-referrer"
-              className="max-h-[65vh] w-full object-contain rounded-lg"
+              className="max-h-[74vh] w-full object-contain rounded-lg"
             />
             <div className="w-full mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono-tabular">
               <span className="inline-flex items-center gap-1.5">

@@ -53,6 +53,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraState, setCameraState] = useState<'starting' | 'active' | 'error'>('starting');
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [isPortraitStream, setIsPortraitStream] = useState<boolean>(false);
   const [now, setNow] = useState<Date>(() => new Date());
   const [isCapturing, setIsCapturing] = useState(false);
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
@@ -100,8 +101,8 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: targetFacing },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: 3840 },
+            height: { ideal: 2160 },
           },
           audio: false,
         });
@@ -109,6 +110,9 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
+          if (videoRef.current.videoWidth > 0 && videoRef.current.videoHeight > 0) {
+            setIsPortraitStream(videoRef.current.videoHeight > videoRef.current.videoWidth);
+          }
         }
         setCameraState('active');
       } catch (err) {
@@ -223,8 +227,40 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
     ]
   );
 
+  const handleVideoMetrics = () => {
+    const video = videoRef.current;
+    if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+      setIsPortraitStream(video.videoHeight > video.videoWidth);
+    }
+  };
+
   const handleShutterClick = async () => {
     if (!videoRef.current || cameraState !== 'active' || isCapturing) return;
+
+    // Try native ImageCapture.takePhoto() first for maximum camera sensor resolution
+    const track = streamRef.current?.getVideoTracks()[0];
+    const ImageCaptureCtor = (
+      window as unknown as {
+        ImageCapture?: new (mediaTrack: MediaStreamTrack) => { takePhoto: () => Promise<Blob> };
+      }
+    ).ImageCapture;
+
+    if (track && ImageCaptureCtor) {
+      try {
+        const capturer = new ImageCaptureCtor(track);
+        const photoBlob = await capturer.takePhoto();
+        const blobUrl = URL.createObjectURL(photoBlob);
+        try {
+          await processAndSend(blobUrl);
+          return;
+        } finally {
+          URL.revokeObjectURL(blobUrl);
+        }
+      } catch {
+        // Fallback smoothly to live video frame capture
+      }
+    }
+
     await processAndSend(videoRef.current);
   };
 
@@ -256,7 +292,11 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left/Main Column: Live Camera Viewfinder with 100% Transparent Top & Bottom Watermark HUD */}
       <div className="lg:col-span-8 flex flex-col gap-3">
-        <div className="relative w-full bg-slate-950 rounded-2xl overflow-hidden border border-slate-200 shadow-sm aspect-[4/3] sm:aspect-[16/10] flex items-center justify-center">
+        <div
+          className={`relative w-full bg-slate-950 rounded-2xl overflow-hidden border border-slate-200 shadow-sm flex items-center justify-center ${
+            isPortraitStream ? 'aspect-[3/4] max-h-[78vh] mx-auto' : 'aspect-[4/3] sm:aspect-[16/10]'
+          }`}
+        >
           <video
             ref={videoRef}
             playsInline
@@ -265,6 +305,8 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
             disablePictureInPicture
             disableRemotePlayback
             controlsList="nodownload nofullscreen noremoteplayback"
+            onLoadedMetadata={handleVideoMetrics}
+            onResize={handleVideoMetrics}
             className={`w-full h-full object-cover ${cameraState === 'active' ? 'opacity-100' : 'opacity-0'}`}
           />
 
@@ -310,49 +352,55 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
             </div>
           )}
 
-          {/* TOP CORNER TRANSPARENT WATERMARK HUD: Compact Transparent Logo + Shadowed Date, Time & Address */}
-          <div className="absolute top-3 left-3 right-3 z-20 pointer-events-none flex items-start gap-2.5">
+          {/* TOP CORNER TRANSPARENT WATERMARK HUD: Transparent Logo + Shadowed Date, Time & Address */}
+          <div className="absolute top-3.5 left-3.5 right-3.5 z-20 pointer-events-none flex items-start gap-3">
             <img
               src={transparentLogoUrl}
               alt={settings.companyName}
               referrerPolicy="no-referrer"
-              className="h-6 sm:h-7 w-auto max-w-[82px] object-contain shrink-0 [filter:drop-shadow(0_0_2px_rgba(255,255,255,0.92))]"
+              className="h-7 sm:h-9 w-auto max-w-[100px] object-contain shrink-0 [filter:drop-shadow(0_0_2px_rgba(255,255,255,0.95))]"
             />
-            <div className="min-w-0 text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_8px_rgba(0,0,0,0.8)]">
-              <div className="font-mono-tabular text-xs sm:text-sm font-bold tracking-tight">
+            <div className="min-w-0 text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.96),0_0_8px_rgba(0,0,0,0.85)]">
+              <div className="font-mono-tabular text-sm sm:text-base font-bold tracking-tight">
                 {dateStr} · {timeStr}
               </div>
               {coordLabel && (
-                <div className="font-mono-tabular text-[11px] sm:text-xs font-semibold text-emerald-300 truncate">
+                <div className="font-mono-tabular text-xs font-semibold text-emerald-300">
                   {coordLabel}
                 </div>
               )}
               {geo.locationAddress && (
-                <div className="text-[11px] font-medium text-white truncate max-w-[260px] sm:max-w-[460px]">
+                <div className="text-xs sm:text-sm font-semibold text-white line-clamp-2 max-w-[300px] sm:max-w-[520px] leading-snug">
                   {geo.locationAddress}
                 </div>
               )}
             </div>
           </div>
 
-          {/* BOTTOM CORNER TRANSPARENT DESCRIPTION HUD: Text ONLY, no background box */}
-          <div className="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-3">
-            <div className="flex-1 min-w-0 pointer-events-none text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.96),0_0_8px_rgba(0,0,0,0.85)]">
-              <div className="text-xs sm:text-sm font-bold truncate">
+          {/* BOTTOM CORNER TRANSPARENT DESCRIPTION HUD: Text ONLY, larger & crisp */}
+          <div className="absolute bottom-3.5 left-3.5 right-3.5 z-20 flex items-end justify-between gap-3">
+            <div className="flex-1 min-w-0 pointer-events-none text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.96),0_0_8px_rgba(0,0,0,0.88)] space-y-0.5 leading-snug">
+              <div className="text-sm sm:text-base font-bold line-clamp-2">
                 Projeto: {metadata.projectName || 'Não informado'}
               </div>
-              <div className="text-[11px] sm:text-xs font-semibold text-white truncate mt-0.5">
+              <div className="text-xs sm:text-sm font-semibold text-white line-clamp-2">
                 {metadata.activityType === 'treinamento' ? 'Treinamento' : 'Inspeção'}:{' '}
                 {metadata.activityName || 'Não informada'}
               </div>
-              <div className="text-[11px] font-medium text-slate-100 truncate mt-0.5">
-                Resp. Atividade: {metadata.activityResponsible || 'Não informado'} · Resp. Inspeção:{' '}
-                {metadata.inspectionResponsible || 'Não informado'}
+              <div className="text-xs sm:text-sm font-medium text-slate-100">
+                Resp. Atividade: {metadata.activityResponsible || 'Não informado'}
               </div>
-              <div className="font-mono-tabular text-[11px] sm:text-xs font-bold text-emerald-300 truncate mt-0.5">
+              <div className="text-xs sm:text-sm font-medium text-slate-100">
+                Resp. Inspeção: {metadata.inspectionResponsible || 'Não informado'}
+              </div>
+              <div className="font-mono-tabular text-xs sm:text-sm font-bold text-emerald-300">
                 Local / Torre: {metadata.towerLocation || 'Não informado'}
-                {metadata.notes.trim() ? ` · Obs: ${metadata.notes.trim()}` : ''}
               </div>
+              {metadata.notes.trim() && (
+                <div className="text-xs sm:text-sm font-medium text-slate-100 line-clamp-2">
+                  Obs.: {metadata.notes.trim()}
+                </div>
+              )}
             </div>
 
             <button
@@ -425,7 +473,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({
                     src={lastStatus.previewUrl}
                     alt="Última foto registrada"
                     referrerPolicy="no-referrer"
-                    className="w-16 h-12 object-cover rounded-lg border border-slate-200 shrink-0"
+                    className="w-20 h-20 object-contain bg-slate-950 rounded-xl border border-slate-200 shrink-0"
                   />
                 )}
                 <div className="min-w-0">

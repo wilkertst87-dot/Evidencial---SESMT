@@ -298,7 +298,7 @@ export const MonitoringDashboard: React.FC<MonitoringDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectEvidence(item)}
-                  className="relative aspect-[4/3] w-full bg-slate-900 overflow-hidden text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                  className="relative aspect-[4/3] w-full bg-slate-950 overflow-hidden text-left group focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 flex items-center justify-center"
                 >
                   {!hasImageError ? (
                     <img
@@ -306,7 +306,7 @@ export const MonitoringDashboard: React.FC<MonitoringDashboardProps> = ({
                       alt={`${item.activityName} - Torre ${item.towerLocation}`}
                       referrerPolicy="no-referrer"
                       onError={() => setBrokenImages((prev) => ({ ...prev, [item.id]: true }))}
-                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                      className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-200"
                     />
                   ) : (
                     <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-500 p-4">

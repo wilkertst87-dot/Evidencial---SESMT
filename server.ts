@@ -207,7 +207,7 @@ function broadcastEvent(eventName: string, payload: unknown): void {
 async function startServer(): Promise<void> {
   ensureStorage();
   const app = express();
-  app.use(express.json({ limit: '16mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   // Real-time Server-Sent Events stream
   app.get('/api/events', (req: Request, res: Response) => {
