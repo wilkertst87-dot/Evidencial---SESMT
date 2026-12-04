@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0f172a"/>
+  <rect x="64" y="64" width="384" height="384" rx="84" fill="#ffffff"/>
+  <circle cx="256" cy="240" r="108" fill="none" stroke="#0f172a" stroke-width="34" stroke-dasharray="510 170" stroke-dashoffset="-40" stroke-linecap="round"/>
+  <polygon points="282,138 332,126 322,178" fill="#15803d"/>
+  <rect x="206" y="218" width="96" height="28" rx="10" transform="rotate(-38 254 232)" fill="#0f172a"/>
+  <rect x="228" y="248" width="96" height="28" rx="10" transform="rotate(-38 276 262)" fill="#0f172a"/>
+  <text x="256" y="406" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="68" fill="#0f172a" letter-spacing="4">CSS</text>
+</svg>

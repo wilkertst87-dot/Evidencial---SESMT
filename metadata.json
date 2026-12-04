@@ -1,0 +1,6 @@
+{
+  "name": "CSS Campo — Monitoramento de Inspeções e Treinamentos",
+  "description": "Aplicativo em tempo real para captura fotográfica com marca d'água automática (logo, data/hora, GPS, projeto, torre e responsáveis) e envio automático para servidor central.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
